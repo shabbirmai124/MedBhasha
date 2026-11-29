@@ -7,6 +7,7 @@
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203%20WCAG%20AAA-116B3A?style=flat-square)](app/src/main/kotlin/com/medbhasha/android/ui/theme/Theme.kt)
 [![DGDA Catalog](https://img.shields.io/badge/Offline%20Catalog-279%20Brands%20%7C%20114%20Generics%20%7C%2058%20DDInter%202.0-8A4B08?style=flat-square)](app/src/main/kotlin/com/medbhasha/android/data/BanglaPharmacologySeed.kt)
 [![Tests](https://img.shields.io/badge/Clinical%20Safety%20Tests-15%2F15%20Passing-116B3A?style=flat-square)](app/src/test/kotlin/com/medbhasha/android/SafetyEngineTest.kt)
+[![License: MIT](https://img.shields.io/badge/License-MIT-005A4E?style=flat-square)](LICENSE)
 
 ![MedBhasha Hero Showcase — Clinical Prescription, Foil Strip & Voice Safety Translator](docs/images/01_hero_banner.jpg)
 
@@ -29,6 +30,7 @@
 11. [Tech Stack & Project Structure](#11-tech-stack--project-structure)
 12. [Build, Testing & Verification](#12-build-testing--verification)
 13. [Clinical Safety Disclaimer](#13-clinical-safety-disclaimer)
+14. [License](#14-license)
 
 ---
 
@@ -348,3 +350,9 @@ gradle :app:testDebugUnitTest
 ## 13. Clinical Safety Disclaimer
 
 > **Important Medical Notice:** MedBhasha is a medication literacy, optical transcription, and deterministic safety-check assistant designed to support patients and caregivers under the Bangladesh Drug & Cosmetics Act 2023. It is **not** a substitute for a licensed physician or registered pharmacist. Never change, start, or discontinue any prescribed medicine without consulting a qualified healthcare professional. Whenever MedBhasha flags a **Pharmacist Confirmation (`ফার্মাসিস্টকে দেখান`)**, **Critical Mismatch Alert (`সতর্কতা`)**, or **Daily Overdose Warning**, verify the physical prescription and medicine foil strip directly with a registered pharmacist before taking a dose.
+
+---
+
+## 14. License
+
+This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
