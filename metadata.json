@@ -1,0 +1,6 @@
+{
+  "name": "MedBhasha",
+  "description": "Offline-first Bangladeshi prescription, foil strip, and medication safety translator with deterministic drug verification, Bangla voice guidance, and pillbox reminders.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

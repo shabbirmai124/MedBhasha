@@ -1,5 +1,4 @@
 rootProject.name = "MedBhasha"
-enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 pluginManagement {
     repositories {
@@ -29,9 +28,4 @@ dependencyResolutionManagement {
     }
 }
 
-include(":shared")
-include(":androidApp")
-include(":desktopApp")
-include(":server")
-include(":db-compiler")
-include(":benchmark")
+include(":app")

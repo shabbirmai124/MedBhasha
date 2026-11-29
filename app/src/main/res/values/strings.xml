@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MedBhasha</string>
+    <string name="app_subtitle_bn">মেডভাষা • নিরাপদ প্রেসক্রিপশন ও ওষুধ অনুবাদক</string>
+    <string name="app_subtitle_en">Prescription, Foil Strip &amp; Medication Safety</string>
+    <string name="nav_scan_bn">স্ক্যান</string>
+    <string name="nav_scan_en">Scan</string>
+    <string name="nav_strip_bn">স্ট্রিপ</string>
+    <string name="nav_strip_en">Strip</string>
+    <string name="nav_pillbox_bn">পিলবক্স</string>
+    <string name="nav_pillbox_en">Pillbox</string>
+    <string name="nav_catalog_bn">ওষুধ</string>
+    <string name="nav_catalog_en">Catalog</string>
+    <string name="disclaimer_title_bn">গুরুত্বপূর্ণ নিরাপত্তা নির্দেশিকা</string>
+    <string name="disclaimer_title_en">Clinical Safety Notice (BD Drug Act 2023)</string>
+</resources>
