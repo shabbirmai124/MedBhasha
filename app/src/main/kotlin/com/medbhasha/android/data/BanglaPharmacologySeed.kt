@@ -377,7 +377,7 @@ object BanglaPharmacologySeed {
             banglaWarning = "হঠাৎ বন্ধ করবেন না। নাম কাছাকাছি হওয়ায় Celebrex এর সাথে গুলিয়ে ফেলবেন না।",
             englishPurpose = "SSRI medication for depression and anxiety.",
         ),
-    )
+    ) + BanglaPharmacologyExtendedSeed.extendedGenerics
 
     private val genericMap = generics.associateBy { it.genericId }
 
@@ -496,7 +496,6 @@ object BanglaPharmacologySeed {
         RawBrandSeed("Rolac", "Tablet", "10mg", "Renata Limited", "ketorolac", 12.00),
         RawBrandSeed("Torax", "Tablet", "10mg", "Square Pharma", "ketorolac", 12.00),
         RawBrandSeed("Naprox", "Tablet", "500mg", "Eskayef Pharma", "naproxen", 10.00),
-        RawBrandSeed("Naprox Plus", "Tablet", "500mg", "Eskayef Pharma", "naproxen", 14.00),
         RawBrandSeed("Clofenac", "Tablet", "50mg", "Square Pharma", "diclofenac", 3.00),
         RawBrandSeed("Celebrex", "Capsule", "200mg", "Pfizer BD", "celecoxib", 18.00),
         RawBrandSeed("Celexa", "Tablet", "20mg", "Healthcare Pharma", "citalopram", 12.00),
@@ -512,7 +511,19 @@ object BanglaPharmacologySeed {
         RawBrandSeed("Neobion", "Tablet", "100mg", "Renata Limited", "vitamin_b_complex", 10.00),
     )
 
-    val brands: List<BdBrandRecord> = rawBrands.mapIndexed { idx, r ->
+    private val allRawBrands: List<RawBrandSeed> = rawBrands +
+        BanglaPharmacologyExtendedSeed.extendedRawBrands.map {
+            RawBrandSeed(
+                name = it.name,
+                form = it.form,
+                strength = it.strength,
+                manufacturer = it.manufacturer,
+                genericId = it.genericId,
+                priceBdt = it.priceBdt,
+            )
+        }
+
+    val brands: List<BdBrandRecord> = allRawBrands.mapIndexed { idx, r ->
         val gen = requireNotNull(genericMap[r.genericId]) { "Missing generic ${r.genericId}" }
         BdBrandRecord(
             brandId = (idx + 1).toLong(),
@@ -735,5 +746,5 @@ object BanglaPharmacologySeed {
             englishWarning = "Monitor for unusual muscle aches when combining Atorvastatin with macrolide antibiotics.",
             mechanism = "Transporter/metabolic interaction",
         ),
-    )
+    ) + BanglaPharmacologyExtendedSeed.extendedInteractions
 }

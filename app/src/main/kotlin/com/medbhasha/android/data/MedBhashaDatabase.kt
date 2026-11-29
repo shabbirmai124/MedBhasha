@@ -18,6 +18,7 @@ import java.io.File
 interface MedBhashaRepository {
     fun getDatabaseStats(): DatabaseStats
     fun getAllBrands(): List<BdBrandRecord>
+    fun getAllGenerics(): List<GenericSaltRecord>
     fun searchBrands(query: String, limit: Int = 25): List<BdBrandRecord>
     fun findExactByNormalizedName(normalizedName: String): List<BdBrandRecord>
     fun findGenericById(genericId: String): GenericSaltRecord?
@@ -146,16 +147,26 @@ class MedBhashaSqliteHelper(
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         onCreate(db)
+        if (oldVersion < 2) {
+            refreshCatalogTables(db)
+        }
     }
 
     private fun seedCatalogIfEmpty(db: SQLiteDatabase) {
         val count = db.rawQuery("SELECT COUNT(*) FROM bd_brand", null).use { c ->
             if (c.moveToFirst()) c.getInt(0) else 0
         }
-        if (count > 0) return
+        if (count >= BanglaPharmacologySeed.brands.size) return
+        refreshCatalogTables(db)
+    }
 
+    private fun refreshCatalogTables(db: SQLiteDatabase) {
         db.beginTransaction()
         try {
+            db.delete("bd_brand", null, null)
+            db.delete("drug_interaction", null, null)
+            db.delete("generic_salt", null, null)
+
             for (g in BanglaPharmacologySeed.generics) {
                 val cv = ContentValues().apply {
                     put("generic_id", g.genericId)
@@ -205,7 +216,7 @@ class MedBhashaSqliteHelper(
 
     companion object {
         const val DB_NAME = "medbhasha_v1.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
     }
 }
 
@@ -244,6 +255,34 @@ class SqliteMedBhashaRepository(
             """.trimIndent(),
             null,
         )
+    }
+
+    override fun getAllGenerics(): List<GenericSaltRecord> {
+        val db = helper.readableDatabase
+        val list = mutableListOf<GenericSaltRecord>()
+        db.rawQuery(
+            """
+            SELECT generic_id, generic_name, salt_components, drug_class,
+                   bangla_purpose, bangla_warning, english_purpose, max_daily_mg
+            FROM generic_salt
+            ORDER BY generic_name ASC
+            """.trimIndent(),
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                list += GenericSaltRecord(
+                    genericId = c.getString(0),
+                    genericName = c.getString(1),
+                    saltComponents = c.getString(2).split('|').filter { it.isNotBlank() },
+                    drugClass = c.getString(3),
+                    banglaPurpose = c.getString(4),
+                    banglaWarning = c.getString(5),
+                    englishPurpose = c.getString(6),
+                    maxDailyMg = c.getInt(7),
+                )
+            }
+        }
+        return list
     }
 
     override fun searchBrands(query: String, limit: Int): List<BdBrandRecord> {
@@ -522,6 +561,8 @@ class InMemoryMedBhashaRepository : MedBhashaRepository {
     )
 
     override fun getAllBrands(): List<BdBrandRecord> = BanglaPharmacologySeed.brands
+
+    override fun getAllGenerics(): List<GenericSaltRecord> = BanglaPharmacologySeed.generics
 
     override fun searchBrands(query: String, limit: Int): List<BdBrandRecord> {
         val q = query.trim().lowercase()

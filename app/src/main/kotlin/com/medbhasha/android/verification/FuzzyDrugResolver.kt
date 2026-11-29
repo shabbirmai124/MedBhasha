@@ -24,19 +24,22 @@ class FuzzyDrugResolver(
         const val MIN_VISION_CONFIDENCE = 0.85
         const val MIN_LASA_MARGIN = 0.10
         const val MIN_VERIFIED_MATCH_SCORE = 0.78
+        const val MIN_GENERIC_FALLBACK_SCORE = 0.86
     }
 
     fun resolve(line: ExtractedMedicineLine): ResolutionOutcome {
         val allBrands = repository.getAllBrands()
         val queryRaw = line.suspectedBrandName.ifBlank { line.rawHandwrittenText }.trim()
+        val genericHint = line.suspectedGenericName.trim()
         val scored = rankCandidates(
             queryRaw = queryRaw,
+            genericHint = genericHint,
             strengthHint = line.strength.ifBlank { line.rawHandwrittenText },
             formHint = line.dosageForm.ifBlank { line.rawHandwrittenText },
             catalog = allBrands,
         )
 
-        val topCandidates = scored.take(4)
+        val topCandidates = scored.take(5)
 
         // RULE 2A: Strict Confidence Gatekeeper (< 0.85 NEVER auto-schedules)
         if (line.visionConfidence < MIN_VISION_CONFIDENCE) {
@@ -51,7 +54,12 @@ class FuzzyDrugResolver(
             )
         }
 
+        // If brand didn't hit confidently, check if a printed/written generic salt uniquely matches our local generic table
         if (scored.isEmpty() || scored.first().score < MIN_VERIFIED_MATCH_SCORE) {
+            val genericFallback = resolveByPrintedGenericSalt(line)
+            if (genericFallback != null) {
+                return genericFallback
+            }
             return ResolutionOutcome.PharmacistConfirmationRequired(
                 reasonBangla = "${BanglaClinicalStrings.PHARMACIST_REQUIRED_WARNING_BN} (ডাটাবেজে নিশ্চিত মিল পাওয়া যায়নি)।",
                 reasonEnglish = "${BanglaClinicalStrings.PHARMACIST_REQUIRED_WARNING_EN} (No confident brand match in local BD catalog).",
@@ -65,37 +73,50 @@ class FuzzyDrugResolver(
         val best = scored.first()
 
         // Exact normalized brand name match with clear strength resolution bypasses LASA only if no other generic has exact same normalized name
-        val runnerUpDistinctGeneric = scored.firstOrNull { it.brand.genericId != best.brand.genericId }
-        if (runnerUpDistinctGeneric != null) {
-            val margin = best.score - runnerUpDistinctGeneric.score
-            val exactNormQuery = BanglaClinicalStrings.normalizeFullName(queryRaw)
-            val isExactBrandHit = best.brand.normalizedName == exactNormQuery &&
-                runnerUpDistinctGeneric.brand.normalizedName != exactNormQuery
+        val distinctGenericCandidates = scored
+            .filter { it.brand.genericId != best.brand.genericId && it.score >= 0.65 }
+            .distinctBy { it.brand.genericId }
+            .take(8)
 
-            // RULE 2B: LASA Ambiguity Guard across distinct generic salts (margin < 0.10 or phonetic sound-alike >= 0.82)
+        if (distinctGenericCandidates.isNotEmpty()) {
+            val exactNormQuery = BanglaClinicalStrings.normalizeFullName(queryRaw)
             val qStrength = BanglaClinicalStrings.normalizeStrength(line.strength.ifBlank { line.rawHandwrittenText })
             val bestStrength = BanglaClinicalStrings.normalizeStrength(best.brand.strength)
-            val runnerStrength = BanglaClinicalStrings.normalizeStrength(runnerUpDistinctGeneric.brand.strength)
-            val disambiguatedByStrength = qStrength.isNotEmpty() &&
-                bestStrength == qStrength &&
-                runnerStrength != qStrength
-
             val queryPhonetic = phoneticSkeleton(exactNormQuery)
-            val runnerUpPhonetic = phoneticSkeleton(runnerUpDistinctGeneric.brand.normalizedName)
-            val phoneticCollision = !disambiguatedByStrength &&
-                queryPhonetic.length >= 3 &&
-                runnerUpPhonetic.length >= 3 &&
-                combinedStringSimilarity(queryPhonetic, runnerUpPhonetic) >= 0.82
 
-            if (!isExactBrandHit && (margin < MIN_LASA_MARGIN || phoneticCollision)) {
+            val collidingCandidate = distinctGenericCandidates.firstOrNull { candidate ->
+                val margin = best.score - candidate.score
+                val isExactBrandHit = best.brand.normalizedName == exactNormQuery &&
+                    candidate.brand.normalizedName != exactNormQuery
+
+                val runnerStrength = BanglaClinicalStrings.normalizeStrength(candidate.brand.strength)
+                val disambiguatedByStrength = qStrength.isNotEmpty() &&
+                    bestStrength == qStrength &&
+                    runnerStrength != qStrength
+
+                val disambiguatedByPrintedGeneric = genericHint.isNotBlank() &&
+                    genericMatchesHint(best.brand.generic.genericName, best.brand.generic.saltComponents, genericHint) &&
+                    !genericMatchesHint(candidate.brand.generic.genericName, candidate.brand.generic.saltComponents, genericHint)
+
+                val candidatePhonetic = phoneticSkeleton(candidate.brand.normalizedName)
+                val phoneticCollision = !disambiguatedByStrength &&
+                    !disambiguatedByPrintedGeneric &&
+                    queryPhonetic.length >= 3 &&
+                    candidatePhonetic.length >= 3 &&
+                    combinedStringSimilarity(queryPhonetic, candidatePhonetic) >= 0.82
+
+                !isExactBrandHit && !disambiguatedByPrintedGeneric && (margin < MIN_LASA_MARGIN || phoneticCollision)
+            }
+
+            if (collidingCandidate != null) {
                 return ResolutionOutcome.PharmacistConfirmationRequired(
-                    reasonBangla = "${BanglaClinicalStrings.PHARMACIST_REQUIRED_WARNING_BN} — কাছাকাছি নামের দুটি ভিন্ন ওষুধ পাওয়া গেছে: ${best.brand.brandName} (${best.brand.generic.genericName}) বনাম ${runnerUpDistinctGeneric.brand.brandName} (${runnerUpDistinctGeneric.brand.generic.genericName})।",
-                    reasonEnglish = "LASA (Look-Alike/Sound-Alike) collision detected between ${best.brand.brandName} (${best.brand.generic.genericName}) and ${runnerUpDistinctGeneric.brand.brandName} (${runnerUpDistinctGeneric.brand.generic.genericName}). Pharmacist confirmation required.",
+                    reasonBangla = "${BanglaClinicalStrings.PHARMACIST_REQUIRED_WARNING_BN} — কাছাকাছি নামের দুটি ভিন্ন ওষুধ পাওয়া গেছে: ${best.brand.brandName} (${best.brand.generic.genericName}) বনাম ${collidingCandidate.brand.brandName} (${collidingCandidate.brand.generic.genericName})।",
+                    reasonEnglish = "LASA (Look-Alike/Sound-Alike) collision detected between ${best.brand.brandName} (${best.brand.generic.genericName}) and ${collidingCandidate.brand.brandName} (${collidingCandidate.brand.generic.genericName}). Pharmacist confirmation required.",
                     isLasaCollision = true,
                     isLowConfidence = false,
                     visionConfidence = line.visionConfidence,
-                    candidates = listOf(best, runnerUpDistinctGeneric) +
-                        topCandidates.filter { it.brand.brandId != best.brand.brandId && it.brand.brandId != runnerUpDistinctGeneric.brand.brandId }.take(2),
+                    candidates = listOf(best, collidingCandidate) +
+                        topCandidates.filter { it.brand.brandId != best.brand.brandId && it.brand.brandId != collidingCandidate.brand.brandId }.take(3),
                 )
             }
         }
@@ -104,7 +125,86 @@ class FuzzyDrugResolver(
             brand = best.brand,
             matchScore = best.score,
             visionConfidence = line.visionConfidence,
+            resolvedViaGenericFallback = false,
         )
+    }
+
+    /**
+     * Deterministically resolves an unlisted regional brand or generic-written prescription
+     * when a clearly printed generic salt (e.g. "Paracetamol", "Empagliflozin", "Montelukast")
+     * uniquely matches medbhasha_v1.db's generic_salt table.
+     */
+    private fun resolveByPrintedGenericSalt(line: ExtractedMedicineLine): ResolutionOutcome.Verified? {
+        val rawGenericCandidate = line.suspectedGenericName.ifBlank { line.suspectedBrandName }.trim()
+        val normCandidate = BanglaClinicalStrings.normalizeBrandQuery(rawGenericCandidate)
+            .ifBlank { BanglaClinicalStrings.normalizeFullName(rawGenericCandidate) }
+        if (normCandidate.length < 4) return null
+
+        val generics = repository.getAllGenerics()
+        val scoredGenerics = generics.map { g ->
+            val normGenericName = BanglaClinicalStrings.normalizeFullName(g.genericName)
+            val normGenericClean = BanglaClinicalStrings.normalizeBrandQuery(g.genericName)
+            val componentBest = g.saltComponents.maxOfOrNull { comp ->
+                val compNorm = BanglaClinicalStrings.normalizeFullName(comp)
+                if (g.saltComponents.size == 1) {
+                    combinedStringSimilarity(normCandidate, compNorm)
+                } else {
+                    0.0
+                }
+            } ?: 0.0
+            val sim = max(
+                max(combinedStringSimilarity(normCandidate, normGenericName), combinedStringSimilarity(normCandidate, normGenericClean)),
+                componentBest,
+            )
+            g to sim
+        }.sortedByDescending { it.second }
+
+        val best = scoredGenerics.firstOrNull() ?: return null
+        if (best.second < MIN_GENERIC_FALLBACK_SCORE) return null
+        val runnerUp = scoredGenerics.getOrNull(1)
+        if (runnerUp != null && (best.second - runnerUp.second) < 0.08) return null
+
+        val matchedGeneric = best.first
+        val displayBrand = line.suspectedBrandName.ifBlank { matchedGeneric.genericName }
+        val displayStrength = line.strength.ifBlank {
+            BanglaClinicalStrings.normalizeStrength(line.rawHandwrittenText)
+        }
+        val displayForm = line.dosageForm.ifBlank { "Tablet" }
+
+        val syntheticRecord = BdBrandRecord(
+            brandId = -matchedGeneric.genericId.hashCode().toLong().let { if (it == 0L) 9999L else kotlin.math.abs(it) + 10_000L },
+            brandName = displayBrand,
+            normalizedName = BanglaClinicalStrings.normalizeFullName(displayBrand),
+            dosageForm = displayForm,
+            strength = displayStrength,
+            manufacturer = "Verified via Generic Salt",
+            genericId = matchedGeneric.genericId,
+            unitPriceBdt = 0.0,
+            generic = matchedGeneric,
+        )
+        return ResolutionOutcome.Verified(
+            brand = syntheticRecord,
+            matchScore = best.second,
+            visionConfidence = line.visionConfidence,
+            resolvedViaGenericFallback = true,
+        )
+    }
+
+    private fun genericMatchesHint(
+        genericName: String,
+        saltComponents: List<String>,
+        genericHint: String,
+    ): Boolean {
+        val hintNorm = BanglaClinicalStrings.normalizeBrandQuery(genericHint)
+            .ifBlank { BanglaClinicalStrings.normalizeFullName(genericHint) }
+        if (hintNorm.length < 4) return false
+        val nameNorm = BanglaClinicalStrings.normalizeFullName(genericName)
+        if (nameNorm.contains(hintNorm) || hintNorm.contains(nameNorm)) return true
+        if (combinedStringSimilarity(hintNorm, nameNorm) >= 0.84) return true
+        return saltComponents.any { comp ->
+            val cNorm = BanglaClinicalStrings.normalizeFullName(comp)
+            cNorm.length >= 4 && (hintNorm.contains(cNorm) || combinedStringSimilarity(hintNorm, cNorm) >= 0.86)
+        }
     }
 
     /**
@@ -195,6 +295,7 @@ class FuzzyDrugResolver(
 
     private fun rankCandidates(
         queryRaw: String,
+        genericHint: String = "",
         strengthHint: String,
         formHint: String,
         catalog: List<BdBrandRecord>,
@@ -236,6 +337,15 @@ class FuzzyDrugResolver(
                 score = max(score, tokenPairSim)
             } else if (bTokens.size == 2 && qTokens.size == 1 && bTokens[0].startsWith(qTokens[0]) && qTokens[0].length >= 4) {
                 score = max(score, 0.72)
+            }
+
+            // Printed generic salt agreement boost / conflict penalty (huge accuracy win on foil strips)
+            if (genericHint.isNotBlank()) {
+                if (genericMatchesHint(brand.generic.genericName, brand.generic.saltComponents, genericHint)) {
+                    score += 0.10
+                } else if (score < 0.92) {
+                    score -= 0.08
+                }
             }
 
             // Strength match bonus / mismatch penalty

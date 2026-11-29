@@ -24,8 +24,10 @@ import com.medbhasha.android.domain.VerificationReport
 import com.medbhasha.android.verification.ImageQualityAnalyzer
 import com.medbhasha.android.verification.ImageQualityOutcome
 import com.medbhasha.android.verification.MedBhashaCoordinator
+import com.medbhasha.android.voice.BanglaVoiceCommandRouter
 import com.medbhasha.android.voice.BanglaVoiceScriptBuilder
 import com.medbhasha.android.voice.BanglaVoiceSpeaker
+import com.medbhasha.android.voice.VoiceIntent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,16 +37,51 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 private const val TAG = "MedBhashaViewModel"
 
+enum class CatalogCategory(
+    val labelBangla: String,
+    val labelEnglish: String,
+) {
+    ALL("সব ওষুধ", "All"),
+    PAIN("জ্বর ও ব্যথা", "Fever & Pain"),
+    GASTRIC("গ্যাস্ট্রিক", "Gastric / PPI"),
+    HEART("হার্ট ও প্রেসার", "Heart & BP"),
+    DIABETES("ডায়াবেটিস", "Diabetes"),
+    ANTIBIOTIC("অ্যান্টিবায়োটিক", "Antibiotics"),
+    ALLERGY("অ্যালার্জি ও শ্বাস", "Allergy & Asthma"),
+    NEURO("স্নায়ু ও ঘুম", "Neuro & Sleep"),
+    SUPPLEMENTS("থাইরয়েড ও ভিটামিন", "Thyroid & Vitamins"),
+}
+
+enum class VoiceNavigationAction {
+    OPEN_PRESCRIPTION_CAMERA,
+    OPEN_STRIP_CAMERA,
+    OPEN_CATALOG,
+    OPEN_PILLBOX,
+}
+
+data class VoiceAssistantUiState(
+    val isListening: Boolean = false,
+    val partialTranscript: String = "",
+    val lastTranscript: String = "",
+    val lastReplyBangla: String = "",
+    val isSafetyRefusal: Boolean = false,
+)
+
 sealed interface ScanUiState {
     data object Idle : ScanUiState
     data class Scanning(val messageBangla: String, val messageEnglish: String) : ScanUiState
     data class QualityWarning(val outcome: ImageQualityOutcome.Rejected, val pendingBitmap: Bitmap) : ScanUiState
-    data class Result(val report: VerificationReport, val qualityInfo: ImageQualityOutcome.Acceptable? = null) : ScanUiState
+    data class Result(
+        val report: VerificationReport,
+        val qualityInfo: ImageQualityOutcome.Acceptable? = null,
+        val scanPreviewBitmap: Bitmap? = null,
+    ) : ScanUiState
     data class Error(val message: String) : ScanUiState
 }
 
@@ -68,9 +105,13 @@ data class MedBhashaUiState(
     val takenDoseKeysToday: Set<String> = emptySet(),
     val todayDateKey: String = "",
     val catalogQuery: String = "",
+    val selectedCategory: CatalogCategory = CatalogCategory.ALL,
+    val allCatalogBrands: List<BdBrandRecord> = emptyList(),
     val catalogResults: List<BdBrandRecord> = emptyList(),
     val interactionCheckBrands: List<BdBrandRecord> = emptyList(),
     val interactionCheckAlerts: List<ClinicalSafetyAlert> = emptyList(),
+    val voiceAssistant: VoiceAssistantUiState = VoiceAssistantUiState(),
+    val pendingVoiceAction: VoiceNavigationAction? = null,
     val bannerMessage: String? = null,
 )
 
@@ -103,10 +144,15 @@ class MedBhashaViewModel(
             val alerts = coordinator.checkPillboxSafety(schedules)
             val dateKey = currentDateKey()
             val taken = repository.getTakenDoseKeys(dateKey)
-            val catalog = repository.searchBrands(_uiState.value.catalogQuery, limit = 60)
+            val allBrands = repository.getAllBrands()
+            val filteredCatalog = filterCatalog(
+                allBrands = allBrands,
+                query = _uiState.value.catalogQuery,
+                category = _uiState.value.selectedCategory,
+            )
             val defaultBrand = _uiState.value.selectedPrescribedBrand
-                ?: catalog.firstOrNull { it.brandName.equals("Sergel", ignoreCase = true) && it.strength == "20mg" }
-                ?: catalog.firstOrNull()
+                ?: allBrands.firstOrNull { it.brandName.equals("Sergel", ignoreCase = true) && it.strength == "20mg" }
+                ?: allBrands.firstOrNull()
 
             _uiState.update { state ->
                 state.copy(
@@ -115,7 +161,8 @@ class MedBhashaViewModel(
                     pillboxAlerts = alerts,
                     takenDoseKeysToday = taken,
                     todayDateKey = dateKey,
-                    catalogResults = catalog,
+                    allCatalogBrands = allBrands,
+                    catalogResults = filteredCatalog,
                     selectedPrescribedBrand = defaultBrand,
                 )
             }
@@ -207,7 +254,11 @@ class MedBhashaViewModel(
                 val firstVerifiedBrand = report.items.firstOrNull { it.activeBrand != null }?.activeBrand
                 _uiState.update { state ->
                     state.copy(
-                        scanState = ScanUiState.Result(report, qualityAccepted),
+                        scanState = ScanUiState.Result(
+                            report = report,
+                            qualityInfo = qualityAccepted,
+                            scanPreviewBitmap = bitmap,
+                        ),
                         selectedPrescribedBrand = firstVerifiedBrand ?: state.selectedPrescribedBrand,
                     )
                 }
@@ -376,7 +427,7 @@ class MedBhashaViewModel(
             )
             _uiState.update {
                 it.copy(
-                    scanState = ScanUiState.Result(updatedReport, current.qualityInfo),
+                    scanState = ScanUiState.Result(updatedReport, current.qualityInfo, current.scanPreviewBitmap),
                     bannerMessage = "ফার্মাসিস্ট নিশ্চিতকরণ সম্পন্ন: ${chosenBrand.brandName} ${chosenBrand.strength}",
                 )
             }
@@ -417,7 +468,11 @@ class MedBhashaViewModel(
             }
             _uiState.update {
                 it.copy(
-                    scanState = ScanUiState.Result(current.report.copy(items = updatedItems), current.qualityInfo),
+                    scanState = ScanUiState.Result(
+                        report = current.report.copy(items = updatedItems),
+                        qualityInfo = current.qualityInfo,
+                        scanPreviewBitmap = current.scanPreviewBitmap,
+                    ),
                     bannerMessage = "${brand.brandName} ${brand.strength} অফলাইন পিলবক্সে যোগ হয়েছে।",
                 )
             }
@@ -592,10 +647,399 @@ class MedBhashaViewModel(
     // ==================== CATALOG & INTERACTION CHECKER ====================
 
     fun updateCatalogQuery(query: String) {
-        _uiState.update { it.copy(catalogQuery = query) }
-        viewModelScope.launch(Dispatchers.IO) {
-            val matches = repository.searchBrands(query, limit = 60)
-            _uiState.update { it.copy(catalogResults = matches) }
+        _uiState.update { state ->
+            state.copy(
+                catalogQuery = query,
+                catalogResults = filterCatalog(
+                    allBrands = state.allCatalogBrands,
+                    query = query,
+                    category = state.selectedCategory,
+                ),
+            )
+        }
+    }
+
+    fun selectCatalogCategory(category: CatalogCategory) {
+        _uiState.update { state ->
+            state.copy(
+                selectedCategory = category,
+                catalogResults = filterCatalog(
+                    allBrands = state.allCatalogBrands,
+                    query = state.catalogQuery,
+                    category = category,
+                ),
+            )
+        }
+    }
+
+    private fun filterCatalog(
+        allBrands: List<BdBrandRecord>,
+        query: String,
+        category: CatalogCategory,
+    ): List<BdBrandRecord> {
+        val byCategory = if (category == CatalogCategory.ALL) {
+            allBrands
+        } else {
+            allBrands.filter { matchesCategory(it.generic.drugClass, category) }
+        }
+        val trimmed = query.trim().lowercase()
+        if (trimmed.isEmpty()) return byCategory
+        val norm = BanglaClinicalStrings.normalizeFullName(trimmed)
+        return byCategory.filter { b ->
+            b.brandName.lowercase().contains(trimmed) ||
+                b.normalizedName.contains(norm) ||
+                b.generic.genericName.lowercase().contains(trimmed) ||
+                b.generic.drugClass.lowercase().contains(trimmed) ||
+                b.manufacturer.lowercase().contains(trimmed)
+        }
+    }
+
+    private fun matchesCategory(drugClass: String, category: CatalogCategory): Boolean {
+        val c = drugClass.lowercase()
+        return when (category) {
+            CatalogCategory.ALL -> true
+            CatalogCategory.PAIN -> c.contains("analgesic") || c.contains("nsaid") || c.contains("pain") || c.contains("opioid") || c.contains("muscle") || c.contains("uric") || c.contains("steroid")
+            CatalogCategory.GASTRIC -> c.contains("ppi") || c.contains("p-cab") || c.contains("h2") || c.contains("antacid") || c.contains("antispasmodic") || c.contains("antiemetic") || c.contains("prokinetic") || c.contains("laxative") || c.contains("bile")
+            CatalogCategory.HEART -> c.contains("antiplatelet") || c.contains("antihypertensive") || c.contains("calcium channel") || c.contains("arb") || c.contains("ace inhibitor") || c.contains("arni") || c.contains("beta-blocker") || c.contains("statin") || c.contains("anticoagulant") || c.contains("diuretic") || c.contains("antianginal")
+            CatalogCategory.DIABETES -> c.contains("antidiabetic") || c.contains("dpp-4") || c.contains("sglt2") || c.contains("biguanide") || c.contains("sulfonylurea")
+            CatalogCategory.ANTIBIOTIC -> c.contains("antibiotic") || c.contains("antimicrobial") || c.contains("antifungal")
+            CatalogCategory.ALLERGY -> c.contains("antihistamine") || c.contains("leukotriene") || c.contains("bronchodilator") || c.contains("mucolytic") || c.contains("inhaled")
+            CatalogCategory.NEURO -> c.contains("neuropathic") || c.contains("benzodiazepine") || c.contains("ssri") || c.contains("antidepressant") || c.contains("sedative")
+            CatalogCategory.SUPPLEMENTS -> c.contains("thyroid") || c.contains("prostate") || c.contains("mineral") || c.contains("vitamin") || c.contains("hematinic") || c.contains("electrolyte")
+        }
+    }
+
+    // ==================== GUIDED BANGLA VOICE ASSISTANT ====================
+
+    fun setVoiceListening(listening: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                voiceAssistant = state.voiceAssistant.copy(
+                    isListening = listening,
+                    partialTranscript = if (listening) "" else state.voiceAssistant.partialTranscript,
+                ),
+            )
+        }
+    }
+
+    fun updateVoicePartialTranscript(partial: String) {
+        _uiState.update { state ->
+            state.copy(voiceAssistant = state.voiceAssistant.copy(partialTranscript = partial))
+        }
+    }
+
+    fun reportVoiceError(messageBangla: String) {
+        _uiState.update { state ->
+            state.copy(
+                voiceAssistant = state.voiceAssistant.copy(
+                    isListening = false,
+                    lastReplyBangla = messageBangla,
+                    isSafetyRefusal = false,
+                ),
+            )
+        }
+    }
+
+    fun consumePendingVoiceAction() {
+        _uiState.update { it.copy(pendingVoiceAction = null) }
+    }
+
+    fun clearVoiceStatus() {
+        _uiState.update { state ->
+            state.copy(
+                voiceAssistant = state.voiceAssistant.copy(
+                    isListening = false,
+                    partialTranscript = "",
+                    lastReplyBangla = "",
+                    isSafetyRefusal = false,
+                ),
+            )
+        }
+    }
+
+    fun handleSpokenVoiceCommand(transcript: String) {
+        handleSpokenVoiceCandidates(listOf(transcript))
+    }
+
+    fun handleSpokenVoiceCandidates(candidates: List<String>) {
+        val (matchedTranscript, intent) = BanglaVoiceCommandRouter.routeSpokenCandidates(candidates)
+        when (intent) {
+            is VoiceIntent.SafetyRefusal -> {
+                _uiState.update { state ->
+                    state.copy(
+                        voiceAssistant = VoiceAssistantUiState(
+                            isListening = false,
+                            lastTranscript = matchedTranscript,
+                            lastReplyBangla = intent.fixedBanglaReply,
+                            isSafetyRefusal = true,
+                        ),
+                        bannerMessage = intent.fixedBanglaReply,
+                    )
+                }
+                speak(intent.fixedBanglaReply, intent.fixedEnglishReply)
+            }
+            VoiceIntent.ReadMorningSchedule -> readSlotScheduleAloud(matchedTranscript, DoseSlot.MORNING)
+            VoiceIntent.ReadNoonSchedule -> readSlotScheduleAloud(matchedTranscript, DoseSlot.NOON)
+            VoiceIntent.ReadNightSchedule -> readSlotScheduleAloud(matchedTranscript, DoseSlot.NIGHT)
+            VoiceIntent.ReadAllSchedule -> readAllScheduleAloud(matchedTranscript)
+            VoiceIntent.OpenPrescriptionScanner -> {
+                val replyBn = "প্রেসক্রিপশন স্ক্যান করার জন্য ক্যামেরা খোলা হচ্ছে।"
+                val replyEn = "Opening prescription camera scanner."
+                updateVoiceReply(matchedTranscript, replyBn, false, VoiceNavigationAction.OPEN_PRESCRIPTION_CAMERA)
+                speak(replyBn, replyEn)
+            }
+            VoiceIntent.OpenStripScanner -> {
+                val replyBn = "ওষুধের পাতা বা স্ট্রিপ মিলিয়ে দেখার ক্যামেরা খোলা হচ্ছে।"
+                val replyEn = "Opening pharmacy foil strip scanner."
+                updateVoiceReply(matchedTranscript, replyBn, false, VoiceNavigationAction.OPEN_STRIP_CAMERA)
+                speak(replyBn, replyEn)
+            }
+            VoiceIntent.OpenCatalog -> {
+                val replyBn = "বাংলাদেশি ওষুধের অফলাইন তালিকা খোলা হচ্ছে।"
+                val replyEn = "Opening offline Bangladeshi medicine catalog."
+                updateVoiceReply(matchedTranscript, replyBn, false, VoiceNavigationAction.OPEN_CATALOG)
+                speak(replyBn, replyEn)
+            }
+            VoiceIntent.MarkDoseTaken -> markCurrentSlotDosesTaken(matchedTranscript)
+            VoiceIntent.ExplainCurrentMedicine -> explainActiveMedicineAloud(matchedTranscript)
+            is VoiceIntent.Unrecognized -> {
+                // Before returning unrecognized, check if the user spoke a medicine brand/generic from our 279-brand catalog!
+                val mentionedBrand = findMentionedCatalogBrand(candidates)
+                if (mentionedBrand != null) {
+                    val bn = "${mentionedBrand.brandName} ${mentionedBrand.strength} (${mentionedBrand.generic.genericName})। ${mentionedBrand.generic.banglaPurpose} সতর্কতা: ${mentionedBrand.generic.banglaWarning}"
+                    val en = "${mentionedBrand.brandName} ${mentionedBrand.strength}, generic ${mentionedBrand.generic.genericName}. ${mentionedBrand.generic.englishPurpose}"
+                    updateVoiceReply(matchedTranscript, bn, false, null)
+                    speak(bn, en)
+                } else {
+                    updateVoiceReply(matchedTranscript, intent.helpBanglaReply, false, null)
+                    speak(intent.helpBanglaReply, intent.helpEnglishReply)
+                }
+            }
+        }
+    }
+
+    private fun readAllScheduleAloud(transcript: String) {
+        val schedules = _uiState.value.activeSchedules
+        val (bn, en) = if (schedules.isEmpty()) {
+            "আপনার অফলাইন পিলবক্সে এখনো কোনো ওষুধ যোগ করা হয়নি। প্রেসক্রিপশন স্ক্যান করে ওষুধ যোগ করুন।" to
+                "Your offline pillbox is currently empty. Scan a prescription or add medicines from the catalog."
+        } else {
+            val bnList = schedules.joinToString("। ") { it.banglaTtsScript }
+            val enList = schedules.joinToString(". ") { it.englishScript }
+            "আজ আপনার পিলবক্সে ${BanglaClinicalStrings.toBanglaDigits(schedules.size.toString())}টি ওষুধ আছে। $bnList" to
+                "You have ${schedules.size} medicines in your pillbox. $enList"
+        }
+        updateVoiceReply(transcript, bn, false, VoiceNavigationAction.OPEN_PILLBOX)
+        speak(bn, en)
+    }
+
+    private fun findMentionedCatalogBrand(candidates: List<String>): BdBrandRecord? {
+        val allBrands = _uiState.value.allCatalogBrands
+        if (allBrands.isEmpty()) return null
+
+        val banglaToEnglishBrandAliases = mapOf(
+            "নাপা" to "napa",
+            "প্যারাসিটামল" to "paracetamol",
+            "সার্জেল" to "sergel",
+            "সারজেল" to "sergel",
+            "সেকলো" to "seclo",
+            "ম্যাক্সপ্রো" to "maxpro",
+            "ম্যাক্স প্রো" to "maxpro",
+            "ক্লোপিড" to "clopid",
+            "লোসেক" to "losec",
+            "ল্যাসিক্স" to "lasix",
+            "মোনাস" to "monas",
+            "ফেক্সো" to "fexo",
+            "অ্যাজিথ" to "azith",
+            "এজিথ" to "azith",
+            "জিম্যাক্স" to "zimax",
+            "কমেট" to "comet",
+            "বাইজোরান" to "bizoran",
+            "অ্যামডোক্যাল" to "amdocal",
+            "ন্যাপ্রক্স" to "naprox",
+            "অ্যাটোভা" to "atova",
+            "অ্যাসপিরিন" to "aspirin",
+            "ইকোস্প্রিন" to "ecosprin",
+            "মেটফরমিন" to "metformin",
+            "ওমিপ্রাজল" to "omeprazole",
+            "ইসোমিপ্রাজল" to "esomeprazole",
+            "থাইরক্স" to "thyrox",
+            "কোরালক্যাল" to "coralcal",
+            "নিউরোবি" to "neuro-b",
+            "রিভোট্রিল" to "rivotril",
+        )
+
+        for (raw in candidates) {
+            val lower = raw.trim().lowercase()
+            if (lower.length < 2) continue
+
+            // Check Bangla phonetic aliases first
+            for ((bnKey, enTarget) in banglaToEnglishBrandAliases) {
+                if (lower.contains(bnKey)) {
+                    val hit = allBrands.firstOrNull {
+                        it.brandName.lowercase().contains(enTarget) ||
+                            it.generic.genericName.lowercase().contains(enTarget)
+                    }
+                    if (hit != null) return hit
+                }
+            }
+
+            // Check direct English brand or generic name token
+            val tokens = lower.split(Regex("""[\s,।.!?]+""")).filter { it.length >= 3 }
+            for (token in tokens) {
+                val exact = allBrands.firstOrNull {
+                    it.brandName.equals(token, ignoreCase = true) ||
+                        it.normalizedName == token
+                }
+                if (exact != null) return exact
+            }
+            for (token in tokens) {
+                if (token.length >= 4) {
+                    val partial = allBrands.firstOrNull {
+                        it.brandName.lowercase().contains(token) ||
+                            it.generic.genericName.lowercase().contains(token)
+                    }
+                    if (partial != null) return partial
+                }
+            }
+        }
+        return null
+    }
+
+    private fun readSlotScheduleAloud(transcript: String, slot: DoseSlot) {
+        val schedules = _uiState.value.activeSchedules
+        val due = schedules.filter { item ->
+            when (slot) {
+                DoseSlot.MORNING -> item.morningQty > 0
+                DoseSlot.NOON -> item.noonQty > 0
+                DoseSlot.NIGHT -> item.nightQty > 0
+            }
+        }
+        val (bn, en) = if (due.isEmpty()) {
+            "আপনার পিলবক্সে ${slot.titleBangla} বেলার কোনো ওষুধ নির্ধারিত নেই।" to
+                "You have no medicines scheduled for ${slot.titleEnglish} in your pillbox."
+        } else {
+            val bnList = due.joinToString(", ") { item ->
+                val qty = when (slot) {
+                    DoseSlot.MORNING -> item.morningQty
+                    DoseSlot.NOON -> item.noonQty
+                    DoseSlot.NIGHT -> item.nightQty
+                }
+                val qtyBn = BanglaClinicalStrings.toBanglaDigits(qty.toString())
+                "${item.brandName} ${item.strength} $qtyBn টি ${BanglaClinicalStrings.mealLabelBangla(item.mealInstruction)}"
+            }
+            val enList = due.joinToString(", ") { item ->
+                val qty = when (slot) {
+                    DoseSlot.MORNING -> item.morningQty
+                    DoseSlot.NOON -> item.noonQty
+                    DoseSlot.NIGHT -> item.nightQty
+                }
+                "${item.brandName} ${item.strength} x$qty ${BanglaClinicalStrings.mealLabelEnglish(item.mealInstruction)}"
+            }
+            "${slot.titleBangla} বেলা আপনার ওষুধ: $bnList।" to
+                "Your ${slot.titleEnglish} medicines: $enList."
+        }
+        updateVoiceReply(transcript, bn, false, null)
+        speak(bn, en)
+    }
+
+    private fun markCurrentSlotDosesTaken(transcript: String) {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val slot = when {
+            hour < 12 -> DoseSlot.MORNING
+            hour < 18 -> DoseSlot.NOON
+            else -> DoseSlot.NIGHT
+        }
+        val due = _uiState.value.activeSchedules.filter { item ->
+            when (slot) {
+                DoseSlot.MORNING -> item.morningQty > 0
+                DoseSlot.NOON -> item.noonQty > 0
+                DoseSlot.NIGHT -> item.nightQty > 0
+            }
+        }
+        if (due.isEmpty()) {
+            val bn = "${slot.titleBangla} বেলায় পিলবক্সে কোনো ওষুধ পাওয়া যায়নি।"
+            updateVoiceReply(transcript, bn, false, null)
+            speak(bn, "No medicines scheduled for ${slot.titleEnglish}.")
+            return
+        }
+        viewModelScope.launch {
+            val dateKey = currentDateKey()
+            val alreadyTaken = _uiState.value.takenDoseKeysToday
+            var markedCount = 0
+            withContext(Dispatchers.IO) {
+                for (item in due) {
+                    val key = "${item.id}_${slot.name}"
+                    if (!alreadyTaken.contains(key)) {
+                        repository.toggleDoseTaken(item.id, dateKey, slot, System.currentTimeMillis())
+                        markedCount++
+                    }
+                }
+            }
+            val refreshedTaken = withContext(Dispatchers.IO) { repository.getTakenDoseKeys(dateKey) }
+            val bn = if (markedCount > 0) {
+                "ধন্যবাদ! ${slot.titleBangla} বেলার ${BanglaClinicalStrings.toBanglaDigits(markedCount.toString())}টি ওষুধ খাওয়া সম্পন্ন হিসেবে সংরক্ষিত হয়েছে।"
+            } else {
+                "${slot.titleBangla} বেলার সব ওষুধ ইতিমধ্যেই খাওয়া হয়েছে হিসেবে চিহ্নিত আছে।"
+            }
+            val en = if (markedCount > 0) {
+                "Logged $markedCount ${slot.titleEnglish} dose(s) as taken."
+            } else {
+                "All ${slot.titleEnglish} doses are already marked taken."
+            }
+            _uiState.update { state ->
+                state.copy(
+                    takenDoseKeysToday = refreshedTaken,
+                    todayDateKey = dateKey,
+                    voiceAssistant = VoiceAssistantUiState(
+                        isListening = false,
+                        lastTranscript = transcript,
+                        lastReplyBangla = bn,
+                        isSafetyRefusal = false,
+                    ),
+                    bannerMessage = bn,
+                )
+            }
+            speak(bn, en)
+        }
+    }
+
+    private fun explainActiveMedicineAloud(transcript: String) {
+        val state = _uiState.value
+        val scannedBrand = (state.scanState as? ScanUiState.Result)
+            ?.report
+            ?.items
+            ?.firstOrNull { it.activeBrand != null }
+            ?.activeBrand
+        val brand = scannedBrand ?: state.selectedPrescribedBrand
+        if (brand == null) {
+            val bn = "প্রথমে একটি প্রেসক্রিপশন স্ক্যান করুন অথবা তালিকা থেকে একটি ওষুধ নির্বাচন করুন।"
+            updateVoiceReply(transcript, bn, false, null)
+            speak(bn, "Please scan a prescription or select a medicine first.")
+            return
+        }
+        val bn = "${brand.brandName} ${brand.strength} (${brand.generic.genericName})। ${brand.generic.banglaPurpose} সতর্কতা: ${brand.generic.banglaWarning}"
+        val en = "${brand.brandName} ${brand.strength}, generic ${brand.generic.genericName}. ${brand.generic.englishPurpose}"
+        updateVoiceReply(transcript, bn, false, null)
+        speak(bn, en)
+    }
+
+    private fun updateVoiceReply(
+        transcript: String,
+        replyBangla: String,
+        isSafetyRefusal: Boolean,
+        action: VoiceNavigationAction?,
+    ) {
+        _uiState.update { state ->
+            state.copy(
+                voiceAssistant = VoiceAssistantUiState(
+                    isListening = false,
+                    lastTranscript = transcript,
+                    lastReplyBangla = replyBangla,
+                    isSafetyRefusal = isSafetyRefusal,
+                ),
+                pendingVoiceAction = action ?: state.pendingVoiceAction,
+            )
         }
     }
 

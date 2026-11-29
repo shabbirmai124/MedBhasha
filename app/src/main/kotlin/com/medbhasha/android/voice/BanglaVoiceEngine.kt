@@ -2,11 +2,14 @@ package com.medbhasha.android.voice
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import android.util.Log
 import com.medbhasha.android.domain.BanglaClinicalStrings
 import com.medbhasha.android.domain.BdBrandRecord
 import com.medbhasha.android.domain.ParsedDosage
 import com.medbhasha.android.domain.ResolutionOutcome
 import java.util.Locale
+
+private const val TAG = "BanglaVoiceEngine"
 
 interface BanglaVoiceSpeaker {
     fun speakBangla(text: String)
@@ -84,19 +87,25 @@ class AndroidBanglaVoiceSpeaker(
     private var pendingText: String? = null
     private var pendingEnglish: Boolean = false
 
-    private val banglaLocale = Locale.forLanguageTag("bn-BD")
-    private val banglaFallbackLocale = Locale.forLanguageTag("bn-IN")
+    private val banglaLocales = listOf(
+        Locale.forLanguageTag("bn-BD"),
+        Locale.forLanguageTag("bn-IN"),
+        Locale.forLanguageTag("bn"),
+    )
     private val englishLocale = Locale.US
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             ready = true
-            tts?.setSpeechRate(0.92f)
+            tts?.setSpeechRate(0.90f)
+            tts?.setPitch(1.0f)
             pendingText?.let { queued ->
                 val useEn = pendingEnglish
                 pendingText = null
                 if (useEn) speakEnglish(queued) else speakBangla(queued)
             }
+        } else {
+            Log.e(TAG, "TextToSpeech initialization failed with status=$status")
         }
     }
 
@@ -108,9 +117,17 @@ class AndroidBanglaVoiceSpeaker(
             return
         }
         val engine = tts ?: return
-        val res = engine.setLanguage(banglaLocale)
-        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-            engine.setLanguage(banglaFallbackLocale)
+        var matchedLocale = false
+        for (locale in banglaLocales) {
+            val res = engine.setLanguage(locale)
+            if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                matchedLocale = true
+                break
+            }
+        }
+        if (!matchedLocale) {
+            // Fall back to device default so speech never fails silently on devices without bn-BD pack
+            runCatching { engine.setLanguage(Locale.getDefault()) }
         }
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "medbhasha_bn_${System.currentTimeMillis()}")
     }
@@ -123,17 +140,22 @@ class AndroidBanglaVoiceSpeaker(
             return
         }
         val engine = tts ?: return
-        engine.setLanguage(englishLocale)
+        val res = engine.setLanguage(englishLocale)
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            runCatching { engine.setLanguage(Locale.getDefault()) }
+        }
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "medbhasha_en_${System.currentTimeMillis()}")
     }
 
     override fun stop() {
-        tts?.stop()
+        runCatching { tts?.stop() }
     }
 
     override fun shutdown() {
-        tts?.stop()
-        tts?.shutdown()
+        runCatching {
+            tts?.stop()
+            tts?.shutdown()
+        }
         tts = null
         ready = false
     }

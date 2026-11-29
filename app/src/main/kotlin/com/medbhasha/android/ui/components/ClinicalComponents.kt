@@ -92,6 +92,7 @@ fun SafetyAlertCard(
         AlertType.DUPLICATE_ACTIVE_INGREDIENT -> "DUPLICATE SALT • একই উপাদান দুইবার"
         AlertType.DRUG_DRUG_INTERACTION -> "${alert.severity.name} INTERACTION • ওষুধের সতর্কতা"
         AlertType.SAME_THERAPEUTIC_CLASS -> "CLASS OVERLAP • একই শ্রেণির ওষুধ"
+        AlertType.DAILY_MAX_DOSE_EXCEEDED -> "MAX DOSE EXCEEDED • অতিরিক্ত মাত্রার ঝুঁকি"
     }
 
     Surface(

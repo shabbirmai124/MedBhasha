@@ -100,11 +100,67 @@ class InteractionChecker(
         return alerts.sortedByDescending { it.severity.rank }
     }
 
+    /**
+     * Deterministically sums total daily milligram exposure per active generic salt
+     * across prescription lines + active pillbox schedules and flags any daily maximum overdose.
+     */
+    fun analyzeDailyMaxDoses(exposures: List<DailyDoseExposure>): List<ClinicalSafetyAlert> {
+        if (exposures.isEmpty()) return emptyList()
+
+        val byGeneric = exposures.groupBy { it.brand.genericId }
+        val alerts = mutableListOf<ClinicalSafetyAlert>()
+
+        for ((_, group) in byGeneric) {
+            val generic = group.first().brand.generic
+            if (generic.maxDailyMg <= 0) continue
+
+            var totalDailyMg = 0.0
+            val contributors = mutableListOf<String>()
+            for (item in group) {
+                val unitMg = com.medbhasha.android.domain.BanglaClinicalStrings
+                    .extractPrimaryStrengthMg(item.brand.strength) ?: continue
+                val dosesPerDay = (item.morningQty + item.noonQty + item.nightQty).coerceAtLeast(0)
+                if (dosesPerDay == 0) continue
+                totalDailyMg += unitMg * dosesPerDay
+                contributors += "${item.brand.brandName} ${item.brand.strength} ($dosesPerDay/day)"
+            }
+
+            if (totalDailyMg > generic.maxDailyMg.toDouble()) {
+                val totalRounded = totalDailyMg.toInt()
+                val totalBn = com.medbhasha.android.domain.BanglaClinicalStrings.toBanglaDigits(totalRounded.toString())
+                val maxBn = com.medbhasha.android.domain.BanglaClinicalStrings.toBanglaDigits(generic.maxDailyMg.toString())
+                alerts += ClinicalSafetyAlert(
+                    alertType = AlertType.DAILY_MAX_DOSE_EXCEEDED,
+                    severity = InteractionSeverity.CONTRAINDICATED,
+                    drugAName = generic.genericName,
+                    drugBName = contributors.joinToString(" + "),
+                    sharedSaltOrClass = "Max $maxBn mg/day (Calculated $totalBn mg/day)",
+                    banglaMessage = "অতিরিক্ত মাত্রার সতর্কতা (OVERDOSE RISK): ${generic.genericName}-এর দৈনিক মোট মাত্রা $totalBn মিলিগ্রাম হচ্ছে, যা সর্বোচ্চ নিরাপদ সীমা $maxBn মিলিগ্রামের চেয়ে বেশি! খাওয়ার আগে অবশ্যই ডাক্তার বা ফার্মাসিস্টকে দেখান।",
+                    englishMessage = "DAILY MAX DOSE EXCEEDED: Combined ${generic.genericName} totals $totalRounded mg/day, exceeding the safe daily limit of ${generic.maxDailyMg} mg/day (${contributors.joinToString(" + ")}). Verify with your doctor immediately.",
+                )
+            }
+        }
+        return alerts
+    }
+
     private fun isOverlapCheckedClass(drugClass: String): Boolean {
         val lower = drugClass.lowercase()
         return lower.contains("ppi") ||
             lower.contains("nsaid") ||
             lower.contains("statin") ||
-            lower.contains("antihistamine")
+            lower.contains("antihistamine") ||
+            lower.contains("arb") ||
+            lower.contains("ace inhibitor") ||
+            lower.contains("beta-blocker") ||
+            lower.contains("benzodiazepine") ||
+            lower.contains("sglt2") ||
+            lower.contains("dpp-4")
     }
 }
+
+data class DailyDoseExposure(
+    val brand: BdBrandRecord,
+    val morningQty: Int,
+    val noonQty: Int,
+    val nightQty: Int,
+)

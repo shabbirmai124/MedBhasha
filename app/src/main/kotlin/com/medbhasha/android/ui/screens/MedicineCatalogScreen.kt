@@ -18,17 +18,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -47,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.medbhasha.android.domain.AppLanguage
 import com.medbhasha.android.domain.BanglaClinicalStrings
@@ -57,17 +61,20 @@ import com.medbhasha.android.domain.MealInstruction
 import com.medbhasha.android.ui.components.AddScheduleDialog
 import com.medbhasha.android.ui.components.SafetyAlertCard
 import com.medbhasha.android.ui.components.bilingual
+import com.medbhasha.android.viewmodel.CatalogCategory
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MedicineCatalogScreen(
     query: String,
+    selectedCategory: CatalogCategory,
     brands: List<BdBrandRecord>,
     dbStats: DatabaseStats,
     selectedForInteractionCheck: List<BdBrandRecord>,
     interactionAlerts: List<ClinicalSafetyAlert>,
     language: AppLanguage,
     onQueryChange: (String) -> Unit,
+    onSelectCategory: (CatalogCategory) -> Unit,
     onToggleInteractionBrand: (BdBrandRecord) -> Unit,
     onClearInteractionCheck: () -> Unit,
     onAddManualSchedule: (BdBrandRecord, Int, Int, Int, MealInstruction, Int?, Boolean) -> Unit,
@@ -119,6 +126,43 @@ fun MedicineCatalogScreen(
                             .fillMaxWidth()
                             .testTag("catalog_search_input"),
                     )
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        items(CatalogCategory.entries) { category ->
+                            val isSelected = category == selectedCategory
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onSelectCategory(category) },
+                                label = {
+                                    Text(
+                                        text = if (language == AppLanguage.ENGLISH) category.labelEnglish else category.labelBangla,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("catalog_category_${category.name.lowercase()}"),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = bilingual(
+                            language,
+                            "মোট ${BanglaClinicalStrings.toBanglaDigits(brands.size.toString())}টি ব্র্যান্ড • ${BanglaClinicalStrings.toBanglaDigits(dbStats.genericCount.toString())}টি জেনেরিক • ${BanglaClinicalStrings.toBanglaDigits(dbStats.interactionCount.toString())}টি DDInter রুল",
+                            "Showing ${brands.size} brands • ${dbStats.genericCount} generics • ${dbStats.interactionCount} DDInter rules",
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
 
@@ -143,7 +187,7 @@ fun MedicineCatalogScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Default.CompareArrows, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                                    Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                                     Text(
                                         text = bilingual(language, "ড্রাগ ইন্টারঅ্যাকশন যাচাই", "Interaction Checker"),
                                         style = MaterialTheme.typography.titleMedium,
@@ -236,7 +280,7 @@ fun MedicineCatalogScreen(
                 )
             }
 
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            item { Spacer(modifier = Modifier.height(84.dp)) }
         }
     }
 
@@ -317,57 +361,89 @@ private fun CatalogBrandCard(
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                Text(
+                    text = "সতর্কতা: ${brand.generic.banglaWarning}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             if (language != AppLanguage.BANGLA) {
                 Text(
-                    text = brand.generic.englishPurpose,
+                    text = "${brand.generic.drugClass} — ${brand.generic.englishPurpose}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedButton(
-                    onClick = onToggleCheck,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 50.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = if (isSelectedForCheck) Icons.Default.Check else Icons.Default.CompareArrows,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (isSelectedForCheck) "Selected" else "Check", style = MaterialTheme.typography.labelMedium)
-                }
+                    OutlinedButton(
+                        onClick = onToggleCheck,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isSelectedForCheck) Icons.Default.Check else Icons.AutoMirrored.Filled.CompareArrows,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isSelectedForCheck) {
+                                if (language == AppLanguage.ENGLISH) "Selected" else "নির্বাচিত"
+                            } else {
+                                if (language == AppLanguage.ENGLISH) "Compare" else "তুলনা করুন"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
 
-                OutlinedButton(
-                    onClick = onCheckStrip,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 50.dp),
-                ) {
-                    Text(if (language == AppLanguage.ENGLISH) "Strip" else "স্ট্রিপ", style = MaterialTheme.typography.labelMedium)
+                    OutlinedButton(
+                        onClick = onCheckStrip,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = if (language == AppLanguage.ENGLISH) "Check Strip" else "স্ট্রিপ যাচাই",
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 Button(
                     onClick = onAddPillbox,
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .heightIn(min = 50.dp),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Text(if (language == AppLanguage.ENGLISH) "Pillbox" else "পিলবক্স", style = MaterialTheme.typography.labelMedium)
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (language == AppLanguage.ENGLISH) "Add to Offline Pillbox" else "অফলাইন পিলবক্সে যোগ করুন",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

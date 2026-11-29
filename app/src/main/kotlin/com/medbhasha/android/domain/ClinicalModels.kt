@@ -38,6 +38,7 @@ enum class AlertType {
     DUPLICATE_ACTIVE_INGREDIENT,
     DRUG_DRUG_INTERACTION,
     SAME_THERAPEUTIC_CLASS,
+    DAILY_MAX_DOSE_EXCEEDED,
 }
 
 @Serializable
@@ -45,6 +46,7 @@ data class ExtractedMedicineLine(
     val rawHandwrittenText: String,
     val dosageForm: String = "",
     val suspectedBrandName: String,
+    val suspectedGenericName: String = "",
     val strength: String = "",
     val dosePattern: String = "1+0+1",
     val mealInstructionRaw: String = "",
@@ -112,6 +114,7 @@ sealed interface ResolutionOutcome {
         val brand: BdBrandRecord,
         val matchScore: Double,
         val visionConfidence: Double,
+        val resolvedViaGenericFallback: Boolean = false,
     ) : ResolutionOutcome
 
     data class PharmacistConfirmationRequired(

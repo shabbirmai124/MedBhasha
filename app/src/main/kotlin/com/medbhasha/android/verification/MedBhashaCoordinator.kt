@@ -82,7 +82,45 @@ class MedBhashaCoordinator(
                 generic = generic,
             )
         }
-        return interactionChecker.analyzeBrands(scannedBrands + pillboxBrands)
+
+        val exposures = buildList {
+            for (item in scannedItems) {
+                val brand = item.activeBrand ?: continue
+                add(
+                    DailyDoseExposure(
+                        brand = brand,
+                        morningQty = item.parsedDosage.morning,
+                        noonQty = item.parsedDosage.noon,
+                        nightQty = item.parsedDosage.night,
+                    ),
+                )
+            }
+            for (schedule in existingPillboxSchedules) {
+                val generic = repository.findGenericById(schedule.genericId) ?: continue
+                add(
+                    DailyDoseExposure(
+                        brand = BdBrandRecord(
+                            brandId = -schedule.id,
+                            brandName = schedule.brandName,
+                            normalizedName = BanglaClinicalStrings.normalizeFullName(schedule.brandName),
+                            dosageForm = schedule.dosageForm,
+                            strength = schedule.strength,
+                            manufacturer = "Active Pillbox",
+                            genericId = schedule.genericId,
+                            unitPriceBdt = 0.0,
+                            generic = generic,
+                        ),
+                        morningQty = schedule.morningQty,
+                        noonQty = schedule.noonQty,
+                        nightQty = schedule.nightQty,
+                    ),
+                )
+            }
+        }
+
+        val pairAlerts = interactionChecker.analyzeBrands(scannedBrands + pillboxBrands)
+        val overdoseAlerts = interactionChecker.analyzeDailyMaxDoses(exposures)
+        return (overdoseAlerts + pairAlerts).sortedByDescending { it.severity.rank }
     }
 
     fun checkInteractionsForSelectedBrands(brands: List<BdBrandRecord>): List<ClinicalSafetyAlert> =
@@ -103,7 +141,28 @@ class MedBhashaCoordinator(
                 generic = generic,
             )
         }
-        return interactionChecker.analyzeBrands(brands)
+        val exposures = schedules.mapNotNull { schedule ->
+            val generic = repository.findGenericById(schedule.genericId) ?: return@mapNotNull null
+            DailyDoseExposure(
+                brand = BdBrandRecord(
+                    brandId = schedule.id,
+                    brandName = schedule.brandName,
+                    normalizedName = BanglaClinicalStrings.normalizeFullName(schedule.brandName),
+                    dosageForm = schedule.dosageForm,
+                    strength = schedule.strength,
+                    manufacturer = "Pillbox",
+                    genericId = schedule.genericId,
+                    unitPriceBdt = 0.0,
+                    generic = generic,
+                ),
+                morningQty = schedule.morningQty,
+                noonQty = schedule.noonQty,
+                nightQty = schedule.nightQty,
+            )
+        }
+        val pairAlerts = interactionChecker.analyzeBrands(brands)
+        val overdoseAlerts = interactionChecker.analyzeDailyMaxDoses(exposures)
+        return (overdoseAlerts + pairAlerts).sortedByDescending { it.severity.rank }
     }
 
     fun reconcileStrip(

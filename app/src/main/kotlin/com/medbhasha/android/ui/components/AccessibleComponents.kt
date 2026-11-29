@@ -72,27 +72,27 @@ fun PrimaryVoiceButton(
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MedBhashaColors.ClinicalTeal,
-            contentColor = MedBhashaColors.PureWhite,
-            disabledContainerColor = MedBhashaColors.CardOutline,
-            disabledContentColor = MedBhashaColors.TextSecondary,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp),
+            .heightIn(min = 58.dp),
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
             contentDescription = "Listen in Bangla",
-            modifier = Modifier.size(28.dp),
+            modifier = Modifier.size(24.dp),
         )
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             ),
+            maxLines = 2,
         )
     }
 }

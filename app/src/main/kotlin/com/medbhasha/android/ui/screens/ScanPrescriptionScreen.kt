@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,11 +59,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.remember
 import com.medbhasha.android.R
 import com.medbhasha.android.domain.AppLanguage
 import com.medbhasha.android.domain.BanglaClinicalStrings
@@ -166,48 +171,58 @@ fun ScanPrescriptionScreen(
                         }
 
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             OutlinedButton(
                                 onClick = onLaunchGallery,
                                 shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .fillMaxHeight()
                                     .heightIn(min = 52.dp)
                                     .testTag("scan_gallery_button"),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.PhotoLibrary,
                                     contentDescription = "Pick prescription photo",
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (language == AppLanguage.ENGLISH) "Gallery" else "গ্যালারি",
                                     style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
 
                             OutlinedButton(
                                 onClick = { showManualInput = !showManualInput },
                                 shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .fillMaxHeight()
                                     .heightIn(min = 52.dp)
                                     .testTag("toggle_manual_entry_button"),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.EditNote,
                                     contentDescription = "Type prescription manually",
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (language == AppLanguage.ENGLISH) "Type Rx" else "লিখে যাচাই",
                                     style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -367,26 +382,40 @@ fun ScanPrescriptionScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Button(
                                     onClick = onLaunchCamera,
                                     shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 54.dp),
+                                        .fillMaxHeight()
+                                        .heightIn(min = 52.dp),
                                 ) {
-                                    Text("আবার তুলুন / Retake")
+                                    Text(
+                                        text = if (language == AppLanguage.ENGLISH) "Retake" else "আবার তুলুন",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                                 OutlinedButton(
                                     onClick = { onBypassQualityCheck(scanState.pendingBitmap) },
                                     shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 54.dp),
+                                        .fillMaxHeight()
+                                        .heightIn(min = 52.dp),
                                 ) {
-                                    Text("তবুও পড়ুন / Proceed")
+                                    Text(
+                                        text = if (language == AppLanguage.ENGLISH) "Proceed" else "তবুও পড়ুন",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
@@ -422,6 +451,44 @@ fun ScanPrescriptionScreen(
 
                 is ScanUiState.Result -> {
                     val report = scanState.report
+
+                    scanState.scanPreviewBitmap?.let { previewBmp ->
+                        item {
+                            val imageBitmap = remember(previewBmp) { previewBmp.asImageBitmap() }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("scanned_image_preview_card"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = bilingual(
+                                            language,
+                                            "স্ক্যান করা ছবি (সোজা ও স্পষ্টকৃত)",
+                                            "Scanned Capture (Orientation Corrected)",
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Image(
+                                        bitmap = imageBitmap,
+                                        contentDescription = "Scanned prescription image preview",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(170.dp)
+                                            .clip(RoundedCornerShape(12.dp)),
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     item {
                         Surface(
@@ -478,7 +545,7 @@ fun ScanPrescriptionScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            item { Spacer(modifier = Modifier.height(84.dp)) }
         }
     }
 }
@@ -491,7 +558,8 @@ private fun ClinicalTealHeroCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(180.dp)
+            .height(IntrinsicSize.Min)
+            .heightIn(min = 156.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(MedBhashaColors.ClinicalTealDark),
     ) {
@@ -499,56 +567,58 @@ private fun ClinicalTealHeroCard(
             painter = painterResource(id = R.drawable.img_medbhasha_hero_1795942536132),
             contentDescription = "MedBhasha clinical prescription and blister foil safety illustration",
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.matchParentSize(),
         )
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            MedBhashaColors.ClinicalTealDark.copy(alpha = 0.95f),
-                            MedBhashaColors.ClinicalTeal.copy(alpha = 0.78f),
-                            Color.Transparent,
+                            MedBhashaColors.ClinicalTealDark.copy(alpha = 0.96f),
+                            MedBhashaColors.ClinicalTeal.copy(alpha = 0.82f),
+                            MedBhashaColors.ClinicalTealDark.copy(alpha = 0.35f),
                         ),
                     ),
                 ),
         )
         Column(
-            verticalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 18.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color.White.copy(alpha = 0.16f),
+                color = Color.White.copy(alpha = 0.18f),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
             ) {
                 Text(
-                    text = "WCAG AAA • ${BanglaClinicalStrings.toBanglaDigits(dbStats.brandCount.toString())} BD BRANDS OFFLINE",
+                    text = "OFFLINE • ${BanglaClinicalStrings.toBanglaDigits(dbStats.brandCount.toString())} BD BRANDS",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = if (language == AppLanguage.ENGLISH) {
                         "Prescription Safety\nin Clear Bangla"
                     } else {
                         "প্রেসক্রিপশন ও স্ট্রিপ\nনিরাপদ বাংলা অনুবাদ"
                     },
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = Color.White,
                 )
                 Text(
-                    text = bilingual(
-                        language,
-                        "অফলাইন জেনেরিক যাচাই ও স্পষ্ট বাংলা কণ্ঠ",
-                        "Offline generic verification & Bangla voice",
-                    ),
+                    text = if (language == AppLanguage.ENGLISH) {
+                        "Offline generic verification & Bangla voice"
+                    } else {
+                        "অফলাইন জেনেরিক যাচাই ও স্পষ্ট বাংলা কণ্ঠ"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFE6F4EC),
                 )
@@ -652,9 +722,11 @@ private fun VerifiedMedicineLineCard(
         MedicineCardStatus.VERIFIED_SAFE
     }
 
+    val resolvedViaGeneric = (item.outcome as? ResolutionOutcome.Verified)?.resolvedViaGenericFallback == true
     val statusLabel = when {
         isPharmacistBlocked -> "ফার্মাসিস্ট যাচাই প্রয়োজন • PHARMACIST CONFIRM"
         item.confirmedBrandOverride != null -> "ফার্মাসিস্ট নিশ্চিতকৃত • CONFIRMED"
+        resolvedViaGeneric -> "জেনেরিক সল্ট যাচাইকৃত • GENERIC VERIFIED (${(item.extractedLine.visionConfidence * 100).toInt()}%)"
         else -> "নিরাপদ যাচাইকৃত • VERIFIED (${(item.extractedLine.visionConfidence * 100).toInt()}%)"
     }
 
@@ -680,6 +752,20 @@ private fun VerifiedMedicineLineCard(
                     text = "${resolvedBrand.generic.genericName} • ${resolvedBrand.dosageForm} • ${resolvedBrand.manufacturer}",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val metaParts = buildList {
+                    add(resolvedBrand.generic.drugClass)
+                    if (resolvedBrand.unitPriceBdt > 0.0) {
+                        add("৳${BanglaClinicalStrings.toBanglaDigits(String.format("%.2f", resolvedBrand.unitPriceBdt))}/unit")
+                    }
+                    if (resolvedBrand.generic.maxDailyMg > 0) {
+                        add("Max ${BanglaClinicalStrings.toBanglaDigits(resolvedBrand.generic.maxDailyMg.toString())} mg/দিন")
+                    }
+                }
+                Text(
+                    text = metaParts.joinToString("  •  "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
 
@@ -721,22 +807,26 @@ private fun VerifiedMedicineLineCard(
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Button(
                     onClick = onAddToPillbox,
                     enabled = !item.addedToPillbox,
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1.1f)
-                        .heightIn(min = 54.dp)
+                        .fillMaxHeight()
+                        .heightIn(min = 52.dp)
                         .testTag("add_to_pillbox_button"),
                 ) {
                     Icon(
                         imageVector = if (item.addedToPillbox) Icons.Default.CheckCircle else Icons.Default.AddCircleOutline,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -746,27 +836,33 @@ private fun VerifiedMedicineLineCard(
                             if (language == AppLanguage.ENGLISH) "Add Pillbox" else "পিলবক্সে যোগ"
                         },
                         style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
                 OutlinedButton(
                     onClick = { onVerifyStrip(resolvedBrand) },
                     shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 54.dp)
+                        .fillMaxHeight()
+                        .heightIn(min = 52.dp)
                         .testTag("verify_strip_shortcut_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Medication,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (language == AppLanguage.ENGLISH) "Check Strip" else "স্ট্রিপ যাচাই",
                         style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

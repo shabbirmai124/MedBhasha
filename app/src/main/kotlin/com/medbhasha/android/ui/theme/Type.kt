@@ -10,9 +10,9 @@ import com.medbhasha.android.R
 
 /**
  * Bengali-optimized clinical typography pairing bundled Noto Sans Bengali
- * (prevents vertical clipping of Bengali conjuncts / যুক্তাক্ষর & vowel signs)
- * with bundled Inter for crisp numeric mg strengths and dosage schedules (665 mg, 1+0+1).
- * Enforces elderly-friendly scale (minimum 18.sp body text) and generous ~1.45x line height.
+ * (prevents vertical clipping of Bengali conjuncts / যুক্তাক্ষর & vowel signs across all text styles)
+ * with bundled Inter explicitly for crisp numeric mg strengths and dosage schedules (665 mg, 1+0+1).
+ * Calibrated for real 360dp-412dp phone screens while maintaining 18.sp patient body readability.
  */
 val NotoSansBengaliFontFamily = FontFamily(
     Font(R.font.noto_sans_bengali, FontWeight.Normal),
@@ -32,38 +32,38 @@ val AppTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = NotoSansBengaliFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 40.sp,
+        fontSize = 26.sp,
+        lineHeight = 36.sp,
     ),
     headlineLarge = TextStyle(
         fontFamily = NotoSansBengaliFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 36.sp,
+        fontSize = 23.sp,
+        lineHeight = 33.sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = NotoSansBengaliFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 34.sp,
+        fontSize = 21.sp,
+        lineHeight = 30.sp,
     ),
     titleLarge = TextStyle(
         fontFamily = NotoSansBengaliFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 30.sp,
+        fontSize = 20.sp,
+        lineHeight = 28.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = NotoSansBengaliFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
-        lineHeight = 27.sp,
+        fontSize = 17.sp,
+        lineHeight = 25.sp,
     ),
     titleSmall = TextStyle(
         fontFamily = NotoSansBengaliFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 26.sp,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = NotoSansBengaliFontFamily,
@@ -74,33 +74,33 @@ val AppTypography = Typography(
     bodyMedium = TextStyle(
         fontFamily = NotoSansBengaliFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 18.sp,
-        lineHeight = 26.sp,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = NotoSansBengaliFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
+        fontSize = 14.sp,
+        lineHeight = 21.sp,
     ),
     labelLarge = TextStyle(
         fontFamily = NotoSansBengaliFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
+        fontSize = 16.sp,
+        lineHeight = 23.sp,
     ),
     labelMedium = TextStyle(
-        fontFamily = InterFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.2.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFamily = NotoSansBengaliFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.25.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.15.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = NotoSansBengaliFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        letterSpacing = 0.2.sp,
     ),
 )

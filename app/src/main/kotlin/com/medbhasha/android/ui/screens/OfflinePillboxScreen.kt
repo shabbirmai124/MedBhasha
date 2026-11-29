@@ -294,7 +294,7 @@ fun OfflinePillboxScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            item { Spacer(modifier = Modifier.height(84.dp)) }
         }
     }
 }

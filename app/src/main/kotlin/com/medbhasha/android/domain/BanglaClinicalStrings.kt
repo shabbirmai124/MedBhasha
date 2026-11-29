@@ -72,47 +72,53 @@ object BanglaClinicalStrings {
         val normalizedDose = fromBanglaDigits(dosePatternRaw)
             .trim()
             .replace("–", "+")
+            .replace("—", "+")
             .replace("-", "+")
             .replace(" ", "")
 
-        val plusRegex = Regex("""(\d+)\+(\d+)\+(\d+)""")
-        val plusMatch = plusRegex.find(normalizedDose)
+        val fourSlotMatch = Regex("""(\d+)\+(\d+)\+(\d+)\+(\d+)""").find(normalizedDose)
+        val plusMatch = Regex("""(\d+)\+(\d+)\+(\d+)""").find(normalizedDose)
         val (morning, noon, night) = when {
+            fourSlotMatch != null -> {
+                val m = fourSlotMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 6) ?: 1
+                val n1 = fourSlotMatch.groupValues[2].toIntOrNull()?.coerceIn(0, 6) ?: 1
+                val n2 = fourSlotMatch.groupValues[3].toIntOrNull()?.coerceIn(0, 6) ?: 1
+                val nt = fourSlotMatch.groupValues[4].toIntOrNull()?.coerceIn(0, 6) ?: 1
+                Triple(m, (n1 + n2).coerceIn(0, 6), nt)
+            }
             plusMatch != null -> {
                 val m = plusMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 6) ?: 0
                 val n = plusMatch.groupValues[2].toIntOrNull()?.coerceIn(0, 6) ?: 0
                 val nt = plusMatch.groupValues[3].toIntOrNull()?.coerceIn(0, 6) ?: 0
                 Triple(m, n, nt)
             }
-            normalizedDose.contains("TDS", ignoreCase = true) ||
-                normalizedDose.contains("TID", ignoreCase = true) -> Triple(1, 1, 1)
-            normalizedDose.contains("BD", ignoreCase = true) ||
-                normalizedDose.contains("BID", ignoreCase = true) -> Triple(1, 0, 1)
-            normalizedDose.contains("HS", ignoreCase = true) ||
-                normalizedDose.contains("রাত", ignoreCase = true) -> Triple(0, 0, 1)
-            normalizedDose.contains("OD", ignoreCase = true) ||
-                normalizedDose.contains("সকাল", ignoreCase = true) -> Triple(1, 0, 0)
-            normalizedDose.contains("SOS", ignoreCase = true) ||
-                normalizedDose.contains("প্রয়োজনে", ignoreCase = true) -> Triple(1, 0, 0)
+            Regex("""\b(qid|qds)\b""", RegexOption.IGNORE_CASE).containsMatchIn(dosePatternRaw) -> Triple(1, 2, 1)
+            Regex("""\b(tds|tid)\b""", RegexOption.IGNORE_CASE).containsMatchIn(dosePatternRaw) -> Triple(1, 1, 1)
+            Regex("""\b(bd|bid)\b""", RegexOption.IGNORE_CASE).containsMatchIn(dosePatternRaw) -> Triple(1, 0, 1)
+            Regex("""\b(hs|nocte|bedtime)\b""", RegexOption.IGNORE_CASE).containsMatchIn(dosePatternRaw) ||
+                dosePatternRaw.contains("রাত") || dosePatternRaw.contains("শোবার আগে") -> Triple(0, 0, 1)
+            Regex("""\b(od|om|mane|daily|once)\b""", RegexOption.IGNORE_CASE).containsMatchIn(dosePatternRaw) ||
+                dosePatternRaw.contains("সকাল") -> Triple(1, 0, 0)
+            Regex("""\b(sos|prn|stat)\b""", RegexOption.IGNORE_CASE).containsMatchIn(dosePatternRaw) ||
+                dosePatternRaw.contains("প্রয়োজনে") -> Triple(1, 0, 0)
             else -> Triple(1, 0, 1)
         }
 
         val combinedMeal = "$mealRaw $dosePatternRaw".lowercase()
+        val beforeMealWordRegex = Regex("""(?<![a-z])(a\.?c\.?|before\s*meal|before\s*food|empty\s*stomach|fasting)(?![a-z])""")
+        val withMealWordRegex = Regex("""(?<![a-z])(with\s*meal|with\s*food|during\s*meal)(?![a-z])""")
+        val afterMealWordRegex = Regex("""(?<![a-z])(p\.?c\.?|after\s*meal|after\s*food|full\s*stomach)(?![a-z])""")
         val meal = when {
             combinedMeal.contains("আগে") ||
-                combinedMeal.contains("before") ||
-                combinedMeal.contains("empty stomach") ||
                 combinedMeal.contains("খালি পেটে") ||
-                combinedMeal.contains("ac") -> MealInstruction.BEFORE_MEAL
+                beforeMealWordRegex.containsMatchIn(combinedMeal) -> MealInstruction.BEFORE_MEAL
 
             combinedMeal.contains("সাথে") ||
-                combinedMeal.contains("with meal") ||
-                combinedMeal.contains("with food") -> MealInstruction.WITH_MEAL
+                withMealWordRegex.containsMatchIn(combinedMeal) -> MealInstruction.WITH_MEAL
 
             combinedMeal.contains("পরে") ||
-                combinedMeal.contains("after") ||
                 combinedMeal.contains("ভরা পেটে") ||
-                combinedMeal.contains("pc") -> MealInstruction.AFTER_MEAL
+                afterMealWordRegex.containsMatchIn(combinedMeal) -> MealInstruction.AFTER_MEAL
 
             else -> MealInstruction.AFTER_MEAL
         }
@@ -151,7 +157,7 @@ object BanglaClinicalStrings {
     fun normalizeBrandQuery(raw: String): String =
         fromBanglaDigits(raw)
             .lowercase()
-            .replace(Regex("""\b(tab|tablet|cap|capsule|syp|syrup|susp|inj|drop|gel|cream|xr|sr|er|ds|plus|max)\b"""), " ")
+            .replace(Regex("""\b(tab|tablet|cap|capsule|syp|syrup|susp|inj|drop|gel|cream|inhaler|spray|xr|sr|er|mr|cr|ds|plus|max|usp|bp|inn)\b"""), " ")
             .replace(Regex("""\d+(\.\d+)?\s*(mg|mcg|gm|g|ml|iu|%)"""), " ")
             .replace(Regex("""[^a-z0-9]"""), "")
             .trim()
@@ -172,5 +178,25 @@ object BanglaClinicalStrings {
             .replace("gm", "g")
         val match = Regex("""(\d+(?:\.\d+)?(?:\+\d+(?:\.\d+)?)?)(mg|mcg|g|ml|iu|%)""").find(cleaned)
         return match?.value ?: Regex("""\d+(?:\.\d+)?""").find(cleaned)?.value.orEmpty()
+    }
+
+    /**
+     * Extracts the primary active ingredient milligram value from a strength string
+     * (e.g., "665mg" -> 665.0, "500mg+65mg" -> 500.0, "1g" -> 1000.0, "500mcg" -> 0.5).
+     */
+    fun extractPrimaryStrengthMg(strengthRaw: String): Double? {
+        val cleaned = fromBanglaDigits(strengthRaw)
+            .lowercase()
+            .replace(" ", "")
+            .replace("milligram", "mg")
+            .replace("microgram", "mcg")
+            .replace("gm", "g")
+        val match = Regex("""(\d+(?:\.\d+)?)(mg|mcg|g)""").find(cleaned) ?: return null
+        val number = match.groupValues[1].toDoubleOrNull() ?: return null
+        return when (match.groupValues[2]) {
+            "g" -> number * 1000.0
+            "mcg" -> number / 1000.0
+            else -> number
+        }
     }
 }
